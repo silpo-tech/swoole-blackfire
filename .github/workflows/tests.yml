@@ -14,19 +14,20 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        php-version: [ '8.2', '8.3' ]
+        php-version: [ '8.2', '8.3', '8.4', '8.5' ]
         swoole-version:
           - swoole-5.1.6
           - swoole-6.0.0
           - openswoole-22.1.2
           - openswoole-25.2.0
+          - openswoole-26.2.0
         include:
           - os: ubuntu-latest
             php-version: '8.4'
             swoole-version: swoole-6.0.0
           - os: ubuntu-latest
             php-version: '8.4'
-            swoole-version: openswoole-25.2.0
+            swoole-version: openswoole-26.2.0
     steps:
       - name: Checkout source code
         uses: actions/checkout@v3

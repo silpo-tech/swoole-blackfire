@@ -1,9 +1,8 @@
 {
-    "name": "upscale/swoole-blackfire",
+    "name": "silpo-tech/swoole-blackfire",
     "description": "Blackfire profiler integration for Swoole web-server",
-    "version": "4.3.0",
     "keywords": ["Swoole", "Blackfire", "Blackfire.io", "profiler", "profiling", "integration", "companion"],
-    "homepage": "https://github.com/upscalesoftware/swoole-blackfire",
+    "homepage": "https://github.com/silpo-tech/swoole-blackfire",
     "license": "Apache-2.0",
     "authors": [
         {
@@ -12,15 +11,19 @@
         }
     ],
     "require": {
-        "php": ">=8.0",
+        "php": "^8.0",
         "blackfire/php-sdk": "^1.16||^2.0",
         "upscale/ext-swoole": "^4.0||^5.0||^6.0",
-        "upscale/ext-openswoole": "^4.0||^22.0||^25.2",
+        "upscale/ext-openswoole": "^4.0||^22.0||^25.2||^26.2",
         "upscale/swoole-reflection": "^2.0||^3.0"
     },
     "require-dev": {
         "phpunit/phpunit": "^9.5",
         "upscale/swoole-launchpad": "^2.0"
+    },
+    "support": {
+        "source": "https://github.com/silpo-tech/swoole-blackfire",
+        "issues": "https://github.com/silpo-tech/swoole-blackfire/issues"
     },
     "autoload": {
         "psr-4": {"Upscale\\Swoole\\Blackfire\\": "src/"}

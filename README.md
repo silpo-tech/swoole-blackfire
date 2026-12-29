@@ -1,5 +1,7 @@
-Blackfire Profiler for Swoole [![Build Status](https://github.com/upscalesoftware/swoole-blackfire/workflows/Tests/badge.svg?branch=master)](https://github.com/upscalesoftware/swoole-blackfire/actions?query=workflow%3ATests+branch%3Amaster)
+Blackfire Profiler for Swoole [![Build Status](https://github.com/silpo-tech/swoole-blackfire/workflows/Tests/badge.svg?branch=master)](https://github.com/silpo-tech/swoole-blackfire/actions?query=workflow%3ATests+branch%3Amaster)
 =============================
+
+> Fork of [upscalesoftware/swoole-blackfire](https://github.com/upscalesoftware/swoole-blackfire), maintained by Silpo Tech.
 
 This library enables profiling of PHP applications running on [Swoole](https://github.com/swoole/swoole-src) / [Open Swoole](https://github.com/openswoole/swoole-src) web-server via [Blackfire](https://blackfire.io/).
 
@@ -13,7 +15,7 @@ This library enables profiling of PHP applications running on [Swoole](https://g
 
 The library is to be installed via [Composer](https://getcomposer.org/) as a dev dependency:
 ```bash
-composer require upscale/swoole-blackfire --dev
+composer require silpo-tech/swoole-blackfire --dev
 ```
 ## Usage
 
@@ -101,4 +103,4 @@ Pull Requests with fixes and improvements are welcome!
 
 Copyright © Upscale Software. All rights reserved.
 
-Licensed under the [Apache License, Version 2.0](https://github.com/upscalesoftware/swoole-blackfire/blob/master/LICENSE.txt).
+Licensed under the [Apache License, Version 2.0](https://github.com/silpo-tech/swoole-blackfire/blob/master/LICENSE.txt).
