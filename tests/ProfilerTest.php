@@ -7,7 +7,6 @@ declare(strict_types=1);
 namespace Upscale\Swoole\Blackfire\Tests;
 
 use Upscale\Swoole\Blackfire\Profiler;
-use Upscale\Swoole\Launchpad\Tests\TestCase;
 
 class ProfilerTest extends TestCase
 {

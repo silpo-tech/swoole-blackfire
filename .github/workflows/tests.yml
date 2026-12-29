@@ -56,6 +56,6 @@ jobs:
           php --ri swoole || php --ri openswoole
           php --ri blackfire
       - name: Install dependencies
-        run: composer install -n --ignore-platform-req=ext-openswoole
+        run: composer install -n
       - name: Run test suite
         run: vendor/bin/phpunit
