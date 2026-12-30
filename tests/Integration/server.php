@@ -21,6 +21,12 @@ $server->set([
 $profiler = new Profiler();
 
 $server->on('request', function (\Swoole\Http\Request $request, \Swoole\Http\Response $response) use ($profiler) {
+    // Diagnostics: tests compare the worker PID to detect crashes of the worker
+    if ($request->server['request_uri'] === '/pid') {
+        $response->end((string)getmypid());
+        return;
+    }
+
     $session = null;
     try {
         $session = $profiler->start($request->header[Profiler::QUERY_HEADER] ?? null);

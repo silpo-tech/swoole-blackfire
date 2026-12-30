@@ -24,6 +24,11 @@ final class ServerTest extends TestCase
      */
     private static ?string $logFile = null;
 
+    /**
+     * Blackfire probe log of the server
+     */
+    private static ?string $probeLogFile = null;
+
     public static function setUpBeforeClass(): void
     {
         if (!class_exists(\Swoole\Http\Server::class)) {
@@ -31,7 +36,12 @@ final class ServerTest extends TestCase
         }
 
         self::$logFile = (string)tempnam(sys_get_temp_dir(), 'swoole-blackfire-server-');
-        $command = [PHP_BINARY, __DIR__ . '/server.php', (string)self::PORT];
+        $command = [PHP_BINARY];
+        if (extension_loaded('blackfire')) {
+            self::$probeLogFile = (string)tempnam(sys_get_temp_dir(), 'swoole-blackfire-probe-');
+            array_push($command, '-d', 'blackfire.log_level=4', '-d', 'blackfire.log_file=' . self::$probeLogFile);
+        }
+        array_push($command, __DIR__ . '/server.php', (string)self::PORT);
         $output = ['file', self::$logFile, 'a'];
         self::$process = proc_open($command, [1 => $output, 2 => $output], $pipes);
 
@@ -57,10 +67,13 @@ final class ServerTest extends TestCase
             proc_close(self::$process);
             self::$process = null;
         }
-        if (self::$logFile !== null) {
-            @unlink(self::$logFile);
-            self::$logFile = null;
+        foreach ([self::$logFile, self::$probeLogFile] as $file) {
+            if ($file !== null) {
+                @unlink($file);
+            }
         }
+        self::$logFile = null;
+        self::$probeLogFile = null;
     }
 
     protected function setUp(): void
@@ -103,18 +116,44 @@ final class ServerTest extends TestCase
             $this->skipOrFail('Blackfire client credentials are required.');
         }
 
+        $pidBefore = $this->request('/pid')[2];
         $output = (string)shell_exec(sprintf('blackfire curl http://127.0.0.1:%d/ 2>&1', self::PORT));
+        // Let the server flush its logs and restart a crashed worker
+        usleep(500000);
+        $pidAfter = $this->request('/pid')[2];
 
         $this->assertStringContainsString(
             'Blackfire cURL completed',
             $output,
-            "Server output:\n" . self::serverLog(),
+            sprintf(
+                "Worker PID before: %s, after: %s%s\nServer output:\n%s\nProbe log (tail):\n%s",
+                $pidBefore,
+                $pidAfter,
+                $pidBefore !== $pidAfter ? ' (worker restarted: it crashed)' : '',
+                self::serverLog(),
+                self::probeLog(),
+            ),
         );
     }
 
     private static function serverLog(): string
     {
-        $log = self::$logFile !== null ? (string)@file_get_contents(self::$logFile) : '';
+        return self::readLog(self::$logFile);
+    }
+
+    private static function probeLog(): string
+    {
+        // Skip noise logged by the probe at startup
+        $lines = array_filter(
+            explode("\n", self::readLog(self::$probeLogFile)),
+            static fn (string $line): bool => !str_contains($line, 'ignored but its internal handler is NULL'),
+        );
+        return implode("\n", array_slice($lines, -60));
+    }
+
+    private static function readLog(?string $file): string
+    {
+        $log = $file !== null ? trim((string)@file_get_contents($file)) : '';
         return $log !== '' ? $log : '(empty)';
     }
 
