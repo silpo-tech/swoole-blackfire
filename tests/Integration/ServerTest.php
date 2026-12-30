@@ -19,14 +19,21 @@ final class ServerTest extends TestCase
     /** @var resource|null */
     private static $process = null;
 
+    /**
+     * Server stdout / stderr: Swoole logs, PHP errors and crashes of workers
+     */
+    private static ?string $logFile = null;
+
     public static function setUpBeforeClass(): void
     {
         if (!class_exists(\Swoole\Http\Server::class)) {
             return;
         }
 
+        self::$logFile = (string)tempnam(sys_get_temp_dir(), 'swoole-blackfire-server-');
         $command = [PHP_BINARY, __DIR__ . '/server.php', (string)self::PORT];
-        self::$process = proc_open($command, [1 => ['file', '/dev/null', 'w'], 2 => STDERR], $pipes);
+        $output = ['file', self::$logFile, 'a'];
+        self::$process = proc_open($command, [1 => $output, 2 => $output], $pipes);
 
         $deadline = microtime(true) + 10;
         while (microtime(true) < $deadline) {
@@ -37,8 +44,9 @@ final class ServerTest extends TestCase
             }
             usleep(100000);
         }
+        $log = self::serverLog();
         self::tearDownAfterClass();
-        throw new \RuntimeException('Test server has not started.');
+        throw new \RuntimeException("Test server has not started. Server output:\n" . $log);
     }
 
     public static function tearDownAfterClass(): void
@@ -48,6 +56,10 @@ final class ServerTest extends TestCase
             proc_terminate(self::$process, 15);
             proc_close(self::$process);
             self::$process = null;
+        }
+        if (self::$logFile !== null) {
+            @unlink(self::$logFile);
+            self::$logFile = null;
         }
     }
 
@@ -93,7 +105,17 @@ final class ServerTest extends TestCase
 
         $output = (string)shell_exec(sprintf('blackfire curl http://127.0.0.1:%d/ 2>&1', self::PORT));
 
-        $this->assertStringContainsString('Blackfire cURL completed', $output);
+        $this->assertStringContainsString(
+            'Blackfire cURL completed',
+            $output,
+            "Server output:\n" . self::serverLog(),
+        );
+    }
+
+    private static function serverLog(): string
+    {
+        $log = self::$logFile !== null ? (string)@file_get_contents(self::$logFile) : '';
+        return $log !== '' ? $log : '(empty)';
     }
 
     /**
