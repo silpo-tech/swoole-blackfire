@@ -3,46 +3,54 @@ on:
   push:
   pull_request:
   workflow_dispatch:
-  schedule:
-    - cron: '0 4 * * 6'
 
 jobs:
-  tests:
-    name: Test ${{ matrix.swoole-version }} against php ${{ matrix.php-version }}
-    runs-on: ${{ matrix.os }}
+  unit:
+    name: Unit tests against php ${{ matrix.php-version }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
-        php-version: [ '8.3', '8.4', '8.5' ]
-        swoole-version:
-          - swoole-6.0.0
-          - openswoole-25.2.0
-          - openswoole-26.2.0
-        exclude:
-          # openswoole 25.2.0 does not compile on PHP 8.5
-          - php-version: '8.5'
-            swoole-version: openswoole-25.2.0
-          # swoole 6.0.0 requires PHP 8.4 or earlier
-          - php-version: '8.5'
-            swoole-version: swoole-6.0.0
-        include:
-          - os: ubuntu-latest
-            php-version: '8.4'
-            swoole-version: swoole-6.0.0
-          - os: ubuntu-latest
-            php-version: '8.4'
-            swoole-version: openswoole-26.2.0
+        php-version: [ '8.1', '8.2', '8.3', '8.4', '8.5' ]
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
+      - name: Setup PHP environment
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          tools: composer
+          coverage: none
+      - name: Install dependencies
+        run: composer install -n
+      - name: Run unit tests
+        run: vendor/bin/phpunit --testsuite unit
+
+  integration:
+    name: Integration tests with ${{ matrix.swoole-version }} against php ${{ matrix.php-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - php-version: '8.3'
+            swoole-version: openswoole-22.1.2
+          - php-version: '8.4'
+            swoole-version: openswoole-25.2.0
+          - php-version: '8.5'
+            swoole-version: openswoole-26.2.0
+          - php-version: '8.4'
+            swoole-version: swoole-6.0.0
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
       - name: Install build dependencies
         run: sudo apt-get update && sudo apt-get install -y libbrotli-dev
       - name: Setup PHP environment
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
-          tools: pecl, composer, phpunit, blackfire
+          tools: pecl, composer, blackfire
           extensions: ${{ matrix.swoole-version }}, blackfire
           coverage: none
         env:
@@ -57,5 +65,10 @@ jobs:
           php --ri blackfire
       - name: Install dependencies
         run: composer install -n
-      - name: Run test suite
-        run: vendor/bin/phpunit
+      - name: Run integration tests
+        run: vendor/bin/phpunit --testsuite integration --display-skipped
+        env:
+          BLACKFIRE_CLIENT_ID: ${{ secrets.BLACKFIRE_CLIENT_ID }}
+          BLACKFIRE_CLIENT_TOKEN: ${{ secrets.BLACKFIRE_CLIENT_TOKEN }}
+          # Fail instead of skipping the profiling test when Blackfire is not set up
+          BLACKFIRE_TESTS_REQUIRED: '1'

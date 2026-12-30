@@ -1,84 +1,85 @@
 <?php
+
 declare(strict_types=1);
+
+namespace SwooleBlackfire;
+
 /**
- * Copyright © Upscale Software. All rights reserved.
- * See LICENSE.txt for license details.
+ * Blackfire profiler for long-running HTTP servers (Swoole, Open Swoole and alike).
+ *
+ * The profiler does not hook into the server: call start() before handling a request, then stop() the returned
+ * session before sending response headers and add the returned header to the response.
+ *
+ * One instance profiles at most one request at a time. The Blackfire probe profiles the whole process, so in
+ * coroutine mode concurrent requests of the same worker are included in the profile.
  */
-namespace Upscale\Swoole\Blackfire;
-
-class Profiler
+final class Profiler
 {
-    private ?\BlackfireProbe $probe = null;
-
-    private ?\Swoole\Http\Request $request = null;
+    /**
+     * Request header sent by Blackfire clients (blackfire curl, browser extension) to trigger profiling
+     */
+    public const QUERY_HEADER = 'x-blackfire-query';
 
     /**
-     * Install profiler instrumentation
+     * @var \Closure(string): Probe|null
      */
-    public function instrument(\Swoole\Http\Server $server): void
+    private ?\Closure $probeFactory;
+
+    private bool $isBusy = false;
+
+    /**
+     * @param (callable(string): Probe)|null $probeFactory Creates a probe for a given query; uses the extension by default
+     */
+    public function __construct(?callable $probeFactory = null)
     {
-        $server = new \Upscale\Swoole\Reflection\Http\Server($server);
-        $server->setMiddleware($this->wrap($server->getMiddleware()));
+        $this->probeFactory = $probeFactory !== null ? $probeFactory(...) : null;
     }
 
     /**
-     * Invoke a given middleware decorated for profiling
+     * Whether the Blackfire extension required for the default probe is loaded
      */
-    public function inspect(\Swoole\Http\Request $request, \Swoole\Http\Response $response, callable $middleware): void
+    public static function isAvailable(): bool
     {
-        $middleware = $this->wrap($middleware);
-        $middleware($request, $response);
+        return \extension_loaded('blackfire');
     }
 
     /**
-     * Decorate a given middleware for profiling
+     * Start profiling a request carrying a given Blackfire query
+     *
+     * @param string|null $query Value of the X-Blackfire-Query request header
+     * @return ProfilingSession|null Null when profiling has not started: no query, no extension or another request
+     *                               is being profiled
+     * @throws \RuntimeException When the probe cannot be enabled
      */
-    private function wrap(callable $middleware): callable
+    public function start(?string $query): ?ProfilingSession
     {
-        return new ProfilerDecorator($middleware, $this);
-    }
-
-    /**
-     * Start profiling a given request
-     */
-    public function start(\Swoole\Http\Request $request): bool
-    {
-        if (!$this->probe && isset($request->header['x-blackfire-query'])) {
-            $this->probe = new \BlackfireProbe($request->header['x-blackfire-query']);
-            $this->request = $request;
-            if (!$this->probe->enable()) {
-                $this->reset();
-                throw new \UnexpectedValueException('Cannot enable Blackfire profiler');
-            }
-            return true;
+        if ($this->isBusy || $query === null || $query === '') {
+            return null;
         }
-        return false;
+        if ($this->probeFactory === null && !self::isAvailable()) {
+            return null;
+        }
+
+        $probe = $this->probeFactory !== null
+            ? ($this->probeFactory)($query)
+            : new ExtensionProbe($query);
+
+        if (!$probe->enable()) {
+            throw new \RuntimeException('Cannot enable Blackfire profiler.');
+        }
+
+        $this->isBusy = true;
+
+        return new ProfilingSession($probe, function (): void {
+            $this->isBusy = false;
+        });
     }
 
     /**
-     * Stop profiling a given request and send results in a response
+     * Whether a request is being profiled
      */
-    public function stop(\Swoole\Http\Request $request, \Swoole\Http\Response $response): bool
+    public function isProfiling(): bool
     {
-        if ($this->probe && $this->probe->isEnabled() && $this->request === $request) {
-            $this->probe->close();
-            list($probeHeaderName, $probeHeaderValue) = explode(':', $this->probe->getResponseLine(), 2);
-            $this->reset();
-            $response->header(strtolower("x-$probeHeaderName"), trim($probeHeaderValue));
-            return true;
-        }
-        return false;
-    }
-
-    /**
-     * Reset profiling session
-     */
-    private function reset(): void
-    {
-        if ($this->probe && $this->probe->isEnabled()) {
-            $this->probe->close();
-        }
-        $this->probe = null;
-        $this->request = null;
+        return $this->isBusy;
     }
 }

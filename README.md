@@ -1,106 +1,119 @@
-Blackfire Profiler for Swoole [![Build Status](https://github.com/silpo-tech/swoole-blackfire/workflows/Tests/badge.svg?branch=master)](https://github.com/silpo-tech/swoole-blackfire/actions?query=workflow%3ATests+branch%3Amaster)
+Blackfire Profiler for Swoole / Open Swoole [![Build Status](https://github.com/silpo-tech/swoole-blackfire/workflows/Tests/badge.svg?branch=master)](https://github.com/silpo-tech/swoole-blackfire/actions?query=workflow%3ATests+branch%3Amaster)
 =============================
 
-> Fork of [upscalesoftware/swoole-blackfire](https://github.com/upscalesoftware/swoole-blackfire), maintained by Silpo Tech.
+Profiling of requests handled by long-running HTTP servers, such as [Swoole](https://github.com/swoole/swoole-src)
+and [Open Swoole](https://github.com/openswoole/ext-openswoole), via [Blackfire](https://blackfire.io/).
 
-This library enables profiling of PHP applications running on [Swoole](https://github.com/swoole/swoole-src) / [Open Swoole](https://github.com/openswoole/swoole-src) web-server via [Blackfire](https://blackfire.io/).
+The library does not hook into the server and does not depend on the Swoole / Open Swoole API.
+The application calls `start()` before handling a request and stops the returned session before sending the response headers.
+This keeps the library compatible with any Swoole / Open Swoole version.
 
-**Features:**
-- Transparent request profiling
-- Selective sub-system profiling
-- Custom start/stop profiling calls
-- [Blackfire Companion](https://blackfire.io/docs/integrations/) integration
+> Originally a fork of [upscalesoftware/swoole-blackfire](https://github.com/upscalesoftware/swoole-blackfire).
+> Version 5 is a rewrite with a different API, see [Migration](#migration-from-upscaleswoole-blackfire).
+
+## Requirements
+
+- PHP 8.1+
+- [Blackfire PHP extension](https://blackfire.io/docs/up-and-running/installation) and agent to profile requests.
+  Without the extension the profiler does nothing.
 
 ## Installation
 
-The library is to be installed via [Composer](https://getcomposer.org/) as a dev dependency:
 ```bash
-composer require silpo-tech/swoole-blackfire --dev
+composer require silpo-tech/swoole-blackfire
 ```
+
 ## Usage
 
-### Request Profiling
+Create one profiler per worker process and surround request handling with the profiler calls:
 
-The easiest way to start profiling is to activate the profiler for all requests from start to finish.
-This approach is by design completely transparent to an application running on the server.
-No changes are needed beyond adding a few lines of code to the server entry point.
-
-Install the profiling instrumentation for all requests:
 ```php
-$server->on('request', function ($request, $response) {
-    $response->header('Content-Type', 'text/plain');
-    $response->end(
-        'CRC32: ' . hash_file('crc32b', __FILE__) . "\n" .
-        'MD5:   ' . md5_file(__FILE__) . "\n" .
-        'SHA1:  ' . sha1_file(__FILE__) . "\n"
-    );
-});
+use SwooleBlackfire\Profiler;
 
-$profiler = new \Upscale\Swoole\Blackfire\Profiler();
-$profiler->instrument($server);
-```
-
-### Selective Profiling
-
-It is possible to limit the profiling scope by wrapping the interested code in a profiler call.
-
-Wrap the code intended to be profiled in the profiler call: 
-```php
-$profiler = new \Upscale\Swoole\Blackfire\Profiler();
+$profiler = new Profiler();
 
 $server->on('request', function ($request, $response) use ($profiler) {
-    $response->header('Content-Type', 'text/plain');
+    $session = null;
+    try {
+        // Null unless the request carries X-Blackfire-Query and the profiler is free
+        $session = $profiler->start($request->header[Profiler::QUERY_HEADER] ?? null);
 
-    $profiler->inspect($request, $response, function ($request, $response) {
-        $response->write('CRC32: ' . hash_file('crc32b', __FILE__) . "\n");    
-    });
-    
-    $response->write('MD5:   ' . md5_file(__FILE__) . "\n");
-    $response->write('SHA1:  ' . sha1_file(__FILE__) . "\n");
+        $body = handle($request); // application code to be profiled
+
+        // Stop before sending response headers: results are sent back in a response header
+        $header = $session?->stop();
+        if ($header !== null) {
+            $response->header($header->name, $header->value);
+        }
+        $response->end($body);
+    } finally {
+        // Abort profiling if the request failed before stop()
+        $session?->abort();
+    }
 });
 ```
 
-Currently, only one profiler inspection call is permitted per request.
+With PSR-7 responses add the header before emitting the response:
 
-### Manual Profiling
-
-Depending on the application design and complexity, it may be difficult to precisely wrap desired code in the profiler call.
-Profiler start/stop calls can be manually placed at different call stack levels to further narrow down the inspection scope.
-Developer is responsible for the symmetry of the start/stop calls taking into account the response population workflow.
-The profiling must be stopped before sending the response body to be able to send the results in the response headers.  
-
-Surround the code intended to be profiled with the profiler start/stop calls:
 ```php
-$profiler = new \Upscale\Swoole\Blackfire\Profiler();
-
-$server->on('request', function ($request, $response) use ($profiler) {
-    $response->header('Content-Type', 'text/plain');
-    
-    $output = 'CRC32: ' . hash_file('crc32b', __FILE__) . "\n";
-    
-    $profiler->start($request);
-    $output .= 'MD5:   ' . md5_file(__FILE__) . "\n";
-    $profiler->stop($request, $response);
-    
-    $output .= 'SHA1:  ' . sha1_file(__FILE__) . "\n";
-    
-    $response->end($output);
-});
+$header = $session?->stop();
+if ($header !== null) {
+    $psrResponse = $psrResponse->withHeader($header->name, $header->value);
+}
 ```
 
-Currently, only one pair of the profiler start/stop calls is permitted per request.
+Profile requests with [blackfire curl](https://blackfire.io/docs/profiling-cookbooks/profiling-http-via-cli)
+or the [browser extension](https://blackfire.io/docs/integrations/browsers/chrome):
+
+```bash
+blackfire curl http://127.0.0.1:8080/
+```
+
+### API
+
+- `Profiler::start(?string $query): ?ProfilingSession` starts profiling when the `X-Blackfire-Query` header value
+  is given. Returns `null` without the query, without the extension or while another request is being profiled.
+  Throws `\RuntimeException` when the probe cannot be enabled, e.g. for an invalid query.
+- `ProfilingSession::stop(): ?ResponseHeader` stops profiling and returns the `x-blackfire-response` header.
+- `ProfilingSession::abort(): void` aborts profiling without producing a header. Safe to call at any time.
+  A session that goes out of scope unfinished is aborted as well.
+- `Profiler::isProfiling(): bool`, `Profiler::isAvailable(): bool`, `ProfilingSession::isActive(): bool`.
+
+Only the request that started profiling holds the session, so concurrent requests cannot stop or abort it.
 
 ## Limitations
 
-The profiling implicitly stops before sending the response body and the results are added to the response headers.
-Currently, only one profiling session initiated by `inspect()` or `start/stop()` calls is supported per request.
+- One profiler instance profiles one request at a time; concurrent requests are not profiled.
+- The Blackfire probe profiles the whole process. In coroutine mode the work of concurrent requests of the same
+  worker is included in the profile.
+- Code executed after `stop()`, such as sending the response body, is not profiled.
+- Profiling is not stopped automatically when the response starts being sent: stop the session before the first
+  `write()` / `end()` / `sendfile()`, otherwise the results cannot be returned in a header.
 
-## Contributing
+## Migration from upscale/swoole-blackfire
 
-Pull Requests with fixes and improvements are welcome!
+| upscale/swoole-blackfire 4.x                     | silpo-tech/swoole-blackfire 5.x                          |
+|--------------------------------------------------|----------------------------------------------------------|
+| `$profiler->instrument($server)`                 | `start()`, `$session->stop()`, `$session->abort()` in the request handler |
+| `$profiler->inspect($request, $response, $fn)`   | `start()` before and `stop()` after `$fn`                |
+| `$profiler->start($request)`                     | `$session = $profiler->start($request->header[Profiler::QUERY_HEADER] ?? null)` |
+| `$profiler->stop($request, $response)`           | `$header = $session?->stop()` and add `$header` to the response |
+| Namespace `Upscale\Swoole\Blackfire`             | Namespace `SwooleBlackfire`                              |
+
+Dependencies on `upscale/swoole-reflection`, `upscale/ext-swoole` and `upscale/ext-openswoole` are removed.
+
+## Testing
+
+```bash
+vendor/bin/phpunit --testsuite unit
+vendor/bin/phpunit --testsuite integration
+```
+
+Integration tests start a real server and require the `swoole` or `openswoole` extension.
+The profiling test additionally requires the `blackfire` extension and CLI with `BLACKFIRE_CLIENT_ID` /
+`BLACKFIRE_CLIENT_TOKEN` and a running agent; otherwise it is skipped, or fails with `BLACKFIRE_TESTS_REQUIRED=1`
+(set in CI).
 
 ## License
 
-Copyright © Upscale Software. All rights reserved.
-
-Licensed under the [Apache License, Version 2.0](https://github.com/silpo-tech/swoole-blackfire/blob/master/LICENSE.txt).
+Licensed under the [Apache License, Version 2.0](LICENSE.txt).
