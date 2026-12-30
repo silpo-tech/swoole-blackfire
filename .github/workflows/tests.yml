@@ -3,41 +3,36 @@ on:
   push:
   pull_request:
   workflow_dispatch:
-  schedule:
-    - cron: '0 4 * * 6'
 
+# Stage 0 diagnostics: unmodified upstream 4.3.0 against the current and an older (January 2025) Blackfire probe
 jobs:
   tests:
-    name: Test ${{ matrix.swoole-version }} against php ${{ matrix.php-version }}
-    runs-on: ${{ matrix.os }}
+    name: Test ${{ matrix.env.swoole }} against php ${{ matrix.env.php }} with ${{ matrix.probe }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
-        php-version: [ '8.2', '8.3' ]
-        swoole-version:
-          - swoole-5.1.6
-          - swoole-6.0.0
-          - openswoole-22.1.2
-          - openswoole-25.2.0
-        include:
-          - os: ubuntu-latest
-            php-version: '8.4'
-            swoole-version: swoole-6.0.0
-          - os: ubuntu-latest
-            php-version: '8.4'
-            swoole-version: openswoole-25.2.0
+        env:
+          - { swoole: swoole-5.1.6, php: '8.3' }
+          - { swoole: swoole-6.0.0, php: '8.4' }
+          - { swoole: openswoole-25.2.0, php: '8.4' }
+          # Control: passes with the current probe
+          - { swoole: openswoole-25.2.0, php: '8.3' }
+        probe:
+          - blackfire
+          - blackfire-1.92.32
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
       - name: Install build dependencies
         run: sudo apt-get update && sudo apt-get install -y libbrotli-dev
       - name: Setup PHP environment
         uses: shivammathur/setup-php@v2
         with:
-          php-version: ${{ matrix.php-version }}
+          php-version: ${{ matrix.env.php }}
           tools: pecl, composer, phpunit, blackfire
-          extensions: ${{ matrix.swoole-version }}, blackfire
+          extensions: ${{ matrix.env.swoole }}, ${{ matrix.probe }}
+          ini-values: blackfire.log_level=4, blackfire.log_file=/tmp/probe.log
           coverage: none
         env:
           fail-fast: true
@@ -48,8 +43,19 @@ jobs:
       - name: Verify PHP environment
         run: |
           php --ri swoole || php --ri openswoole
-          php --ri blackfire
+          php --ri blackfire | head -5
       - name: Install dependencies
         run: composer install -n
       - name: Run test suite
         run: vendor/bin/phpunit
+      - name: Show Blackfire probe log
+        if: failure()
+        run: |
+          if [ -f /tmp/probe.log ]; then
+            grep -v 'ignored but its internal handler is NULL' /tmp/probe.log | tail -n 150
+          else
+            echo "No probe log"
+          fi
+      - name: Show Blackfire agent log
+        if: failure()
+        run: sudo tail -n 50 /var/log/blackfire/agent.log 2>/dev/null || echo "No agent log"
