@@ -4,9 +4,10 @@ declare(strict_types=1);
  * Copyright © Upscale Software. All rights reserved.
  * See LICENSE.txt for license details.
  *
- * Copied from upscale/swoole-launchpad 2.2.0 (https://github.com/upscalesoftware/swoole-launchpad).
+ * Based on upscale/swoole-launchpad 2.2.0. The server is created by a factory in the child process: a process that
+ * creates a server and starts it in a child process crashes with a segfault on exit on Open Swoole 26.
  */
-namespace Upscale\Swoole\Blackfire\Tests;
+namespace SilpoTech\Swoole\Blackfire\Tests;
 
 class ProcessManager
 {
@@ -23,27 +24,30 @@ class ProcessManager
     protected array $processes = [];
 
     /**
-     * Launch a given server in a child process and return its PID
+     * Launch a server built by a given factory in a child process and return its PID
      *
-     * @param \Swoole\Server $server
+     * @param callable(): \Swoole\Server $factory
      * @param int $timeout Server startup timeout in seconds
      * @param int $lifetime Server process lifetime in seconds
      * @return int PID
      * @throws \RuntimeException
      */
-    public function spawn(\Swoole\Server $server, int $timeout = 10, int $lifetime = self::TIME_INFINITY): int
+    public function spawn(callable $factory, int $timeout = 10, int $lifetime = self::TIME_INFINITY): int
     {
         $semaphore = new \Swoole\Atomic();
 
-        $server->on('WorkerStart', function (\Swoole\Server $server) use ($semaphore, $lifetime) {
-            $semaphore->wakeup();
-            if ($lifetime > 0) {
-                sleep($lifetime);
-                $server->shutdown();
-            }
+        $process = new \Swoole\Process(function () use ($factory, $semaphore, $lifetime) {
+            /** @var \Swoole\Server $server */
+            $server = $factory();
+            $server->on('WorkerStart', function (\Swoole\Server $server) use ($semaphore, $lifetime) {
+                $semaphore->wakeup();
+                if ($lifetime > 0) {
+                    sleep($lifetime);
+                    $server->shutdown();
+                }
+            });
+            $server->start();
         });
-
-        $process = new \Swoole\Process([$server, 'start']);
         $pid = $process->start();
 
         if (!$semaphore->wait($timeout)) {

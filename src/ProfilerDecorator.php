@@ -4,9 +4,9 @@ declare(strict_types=1);
  * Copyright © Upscale Software. All rights reserved.
  * See LICENSE.txt for license details.
  */
-namespace Upscale\Swoole\Blackfire;
+namespace SilpoTech\Swoole\Blackfire;
 
-use Upscale\Swoole\Reflection\Http\Response;
+use SilpoTech\Swoole\Blackfire\Http\Response;
 
 class ProfilerDecorator
 {

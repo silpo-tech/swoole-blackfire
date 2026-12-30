@@ -1,15 +1,25 @@
-Blackfire Profiler for Swoole [![Build Status](https://github.com/silpo-tech/swoole-blackfire/workflows/Tests/badge.svg?branch=master)](https://github.com/silpo-tech/swoole-blackfire/actions?query=workflow%3ATests+branch%3Amaster)
+Blackfire Profiler for Swoole / Open Swoole [![Build Status](https://github.com/silpo-tech/swoole-blackfire/workflows/Tests/badge.svg?branch=master)](https://github.com/silpo-tech/swoole-blackfire/actions?query=workflow%3ATests+branch%3Amaster)
 =============================
 
-> Fork of [upscalesoftware/swoole-blackfire](https://github.com/upscalesoftware/swoole-blackfire), maintained by Silpo Tech.
-
-This library enables profiling of PHP applications running on [Swoole](https://github.com/swoole/swoole-src) / [Open Swoole](https://github.com/openswoole/swoole-src) web-server via [Blackfire](https://blackfire.io/).
+This library enables profiling of PHP applications running on [Swoole](https://github.com/swoole/swoole-src) / [Open Swoole](https://github.com/openswoole/ext-openswoole) web-server via [Blackfire](https://blackfire.io/).
 
 **Features:**
 - Transparent request profiling
 - Selective sub-system profiling
 - Custom start/stop profiling calls
 - [Blackfire Companion](https://blackfire.io/docs/integrations/) integration
+
+Based on [upscalesoftware/swoole-blackfire](https://github.com/upscalesoftware/swoole-blackfire), which is no longer
+maintained. Functionality and behavior are the same; classes are moved to the `SilpoTech\Swoole\Blackfire` namespace.
+
+## Requirements
+
+- PHP 8.3+
+- [Open Swoole](https://github.com/openswoole/ext-openswoole) 25.2+ or [Swoole](https://github.com/swoole/swoole-src) 6.2+
+- [Blackfire](https://blackfire.io/docs/up-and-running/installation) PHP extension and agent
+
+Swoole before 6.2 is not supported: there the Blackfire probe crashes the worker with a segmentation fault when
+profiling starts inside a coroutine.
 
 ## Installation
 
@@ -36,7 +46,7 @@ $server->on('request', function ($request, $response) {
     );
 });
 
-$profiler = new \Upscale\Swoole\Blackfire\Profiler();
+$profiler = new \SilpoTech\Swoole\Blackfire\Profiler();
 $profiler->instrument($server);
 ```
 
@@ -46,7 +56,7 @@ It is possible to limit the profiling scope by wrapping the interested code in a
 
 Wrap the code intended to be profiled in the profiler call: 
 ```php
-$profiler = new \Upscale\Swoole\Blackfire\Profiler();
+$profiler = new \SilpoTech\Swoole\Blackfire\Profiler();
 
 $server->on('request', function ($request, $response) use ($profiler) {
     $response->header('Content-Type', 'text/plain');
@@ -71,7 +81,7 @@ The profiling must be stopped before sending the response body to be able to sen
 
 Surround the code intended to be profiled with the profiler start/stop calls:
 ```php
-$profiler = new \Upscale\Swoole\Blackfire\Profiler();
+$profiler = new \SilpoTech\Swoole\Blackfire\Profiler();
 
 $server->on('request', function ($request, $response) use ($profiler) {
     $response->header('Content-Type', 'text/plain');
@@ -103,4 +113,6 @@ Pull Requests with fixes and improvements are welcome!
 
 Copyright © Upscale Software. All rights reserved.
 
-Licensed under the [Apache License, Version 2.0](https://github.com/silpo-tech/swoole-blackfire/blob/master/LICENSE.txt).
+Modifications copyright © Silpo Tech.
+
+Licensed under the [Apache License, Version 2.0](LICENSE.txt).

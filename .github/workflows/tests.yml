@@ -3,47 +3,45 @@ on:
   push:
   pull_request:
   workflow_dispatch:
-  schedule:
-    - cron: '0 4 * * 6'
 
 jobs:
   tests:
-    name: Test ${{ matrix.swoole-version }} against php ${{ matrix.php-version }}
-    runs-on: ${{ matrix.os }}
+    name: Test ${{ matrix.swoole }} against php ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
+      # Concurrent jobs sharing the Blackfire credentials make the Blackfire API fail intermittently
+      max-parallel: 3
       matrix:
-        os: [ubuntu-latest]
-        php-version: [ '8.3', '8.4', '8.5' ]
-        swoole-version:
-          - swoole-6.0.0
-          - openswoole-25.2.0
-          - openswoole-26.2.0
-        exclude:
-          # openswoole 25.2.0 does not compile on PHP 8.5
-          - php-version: '8.5'
-            swoole-version: openswoole-25.2.0
-          # swoole 6.0.0 requires PHP 8.4 or earlier
-          - php-version: '8.5'
-            swoole-version: swoole-6.0.0
         include:
-          - os: ubuntu-latest
-            php-version: '8.4'
-            swoole-version: swoole-6.0.0
-          - os: ubuntu-latest
-            php-version: '8.4'
-            swoole-version: openswoole-26.2.0
+          - { swoole: openswoole-25.2.0, php: '8.3' }
+          - { swoole: openswoole-25.2.0, php: '8.4' }
+          - { swoole: openswoole-26.2.0, php: '8.3' }
+          - { swoole: openswoole-26.2.0, php: '8.4' }
+          - { swoole: openswoole-26.2.0, php: '8.5' }
+          - { swoole: openswoole-26.11.1, php: '8.3' }
+          - { swoole: openswoole-26.11.1, php: '8.4' }
+          - { swoole: openswoole-26.11.1, php: '8.5' }
+          - { swoole: openswoole-26.11.1, php: '8.6' }
+          - { swoole: swoole-6.2.8, php: '8.3' }
+          - { swoole: swoole-6.2.8, php: '8.4' }
+          - { swoole: swoole-6.2.8, php: '8.5' }
+          - { swoole: swoole-6.3.3, php: '8.3' }
+          - { swoole: swoole-6.3.3, php: '8.4' }
+          - { swoole: swoole-6.3.3, php: '8.5' }
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
       - name: Install build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libbrotli-dev
+        run: sudo apt-get update && sudo apt-get install -y libbrotli-dev libssl-dev zlib1g-dev
       - name: Setup PHP environment
         uses: shivammathur/setup-php@v2
         with:
-          php-version: ${{ matrix.php-version }}
-          tools: pecl, composer, phpunit, blackfire
-          extensions: ${{ matrix.swoole-version }}, blackfire
+          php-version: ${{ matrix.php }}
+          tools: pecl, composer, blackfire
+          extensions: ${{ matrix.swoole }}, blackfire, curl
+          ini-values: blackfire.log_level=4, blackfire.log_file=/tmp/probe.log
           coverage: none
         env:
           fail-fast: true
@@ -54,8 +52,16 @@ jobs:
       - name: Verify PHP environment
         run: |
           php --ri swoole || php --ri openswoole
-          php --ri blackfire
+          php --ri blackfire | head -5
       - name: Install dependencies
-        run: composer install -n
+        run: composer update -n
       - name: Run test suite
-        run: vendor/bin/phpunit
+        run: vendor/bin/phpunit --display-warnings --display-deprecations --display-skipped
+      - name: Show Blackfire probe log
+        if: failure()
+        run: |
+          if [ -f /tmp/probe.log ]; then
+            grep -v 'ignored but its internal handler is NULL' /tmp/probe.log | tail -n 150
+          else
+            echo "No probe log"
+          fi

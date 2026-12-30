@@ -4,7 +4,7 @@ declare(strict_types=1);
  * Copyright © Upscale Software. All rights reserved.
  * See LICENSE.txt for license details.
  */
-namespace Upscale\Swoole\Blackfire;
+namespace SilpoTech\Swoole\Blackfire;
 
 class Profiler
 {
@@ -17,7 +17,7 @@ class Profiler
      */
     public function instrument(\Swoole\Http\Server $server): void
     {
-        $server = new \Upscale\Swoole\Reflection\Http\Server($server);
+        $server = new Http\Server($server);
         $server->setMiddleware($this->wrap($server->getMiddleware()));
     }
 
